@@ -2447,6 +2447,10 @@ function browseView() {
     var toggle = "<button class=\"filter-chip advanced-toggle ".concat(state.advancedOpen ? 'active' : '', "\" id=\"advanced-toggle\" type=\"button\" aria-expanded=\"").concat(state.advancedOpen, "\">Filtros avançados").concat(filterCount ? " (".concat(filterCount, ")") : '', "</button>");
     setMainContent("\n    <section class=\"section-view\">\n      <header class=\"section-header\"><div><p class=\"eyebrow\">NEXA catálogo</p><h1>".concat(title, "</h1><p>").concat(subtitle, "</p></div></header>\n      <div class=\"filter-bar\">\n        ").concat(chips, "\n        ").concat(toggle, "\n        ").concat(sortSelect, "\n      </div>\n      ").concat(advancedPanel, "\n      ").concat(content, "\n    </section>"));
 }
+function historyHtmlItem(entry, item, snapshot, title, type, year, episode, date, secs, poster, inProgress, seen) {
+    return "\n        <li class=\"history-item ".concat((inProgress ? 'in-progress' : '')).concat(seen ? ' seen' : '', "\">\n          <img src=\"").concat(escapeHtml(poster), "\" alt=\"\" loading=\"lazy\">\n          <div class=\"history-copy\">\n            <div class=\"history-top\"><strong>").concat(escapeHtml(title), "</strong><small>").concat(type).concat(year ? " \u00B7 ".concat(escapeHtml(year)) : '').concat(episode, "</small></div>\n            <p>").concat(escapeHtml(date), " \u00B7 ").concat(secs, "</p>\n          </div>\n          <div class=\"history-actions\">\n            <button type=\"button\" class=\"history-play\" data-action=\"play\" data-id=\"").concat(escapeHtml(entry.id), "\">").concat(inProgress ? 'Continuar' : seen ? 'Assistir novamente' : 'Assistir', "</button>\n          </div>\n        </li>");
+}
+
 function renderHistoryView() {
     state.view = 'historico';
     state.genre = 'Todos';
@@ -2456,24 +2460,31 @@ function renderHistoryView() {
         announcer.textContent = 'Seção: Assistir novamente';
     var stats = state.stats || normalizeStats(null);
     var history = stats.history || [];
-    var historyHtml = history.length
-        ? "<ul class=\"history-list\">".concat(history.map(function (entry) {
+    var historyHtml;
+    if (history.length) {
+        historyHtml = '<ul class="history-list">' + history.map(function (entry) {
             var item = getItem(entry.id);
             var snapshot = state.stats.titles[entry.id];
             var title = item ? item.title : entry.title || (snapshot && snapshot.title) || entry.id;
-            var type = item ? typeLabel[item.type] : (snapshot && snapshot.type) || 'Título';
+            var type = item ? typeLabel[item.type] : (snapshot && snapshot.type) || 'T\u00edtulo';
             var year = item ? item.year : (snapshot && snapshot.year) || '';
-            var episode = entry.episode !== null && item && item.seasons ? " \u00B7 Epis\u00F3dio ".concat(entry.episode + 1) : '';
+            var episode = entry.episode !== null && item && item.seasons ? ' \u00B7 Epis\u00f3dio ' + (entry.episode + 1) : '';
             var secs = formatWatchTime(entry.seconds || 0);
             var date = formatStatDate(entry.at);
             var poster = (item && item.poster) || (snapshot && snapshot.poster) || fallbackArtwork;
             var seen = isItemSeen(item || { id: entry.id });
             var progress = state.progress[entry.id];
             var inProgress = progress && progress.percent > 0 && progress.percent < 100;
-            return "\n        <li class=\"history-item ".concat((inProgress ? 'in-progress' : '')).concat(seen ? ' seen' : '', "\">\n          <img src=\"").concat(escapeHtml(poster), "\" alt=\"\" loading=\"lazy\">\n          <div class=\"history-copy\">\n            <div class=\"history-top\"><strong>").concat(escapeHtml(title), "</strong><small>").concat(type).concat(year ? " \u00B7 ".concat(escapeHtml(year)) : '').concat(episode, "</small></div>\n            <p>").concat(escapeHtml(date), " \u00B7 ").concat(secs, "</p>\n          </div>\n          <div class=\"history-actions\">\n            <button type=\"button\" class=\"history-play\" data-action=\"play\" data-id=\"").concat(escapeHtml(entry.id), "\">").concat(inProgress ? 'Continuar' : seen ? 'Assistir novamente' : 'Assistir', "</button>\n          </div>\n        </li>").join(''), "</ul>");
-    setMainContent("\n    <section class=\"section-view history-view\">\n      <header class=\"section-header\"><div><p class=\"eyebrow\">Seu perfil</p><h1>Assistir novamente</h1><p>Seus t\u00EDtulos mais recentes. Toque para retomar ou assistir de novo.</p></div></header>\n      ").concat(history.length ? historyHtml : "<div class=\"empty-state\"><div class=\"empty-state-inner\"><span class=\"empty-icon\">".concat(icon('history'), "</span><h2>Sem histórico ainda</h2><p>Reproduza um filme ou s\u00E9rie para ele aparecer aqui.</p><button class=\"button button-red\" type=\"button\" data-view-link=\"home\">Descobrir t\u00EDtulos</button></div></div>"), "\n    </section>");
+            return historyHtmlItem(entry, item, snapshot, title, type, year, episode, date, secs, poster, inProgress, seen);
+        }).join('') + '</ul>';
+    } else {
+        historyHtml = '<div class="empty-state"><div class="empty-state-inner"><span class="empty-icon">' + icon('history') + '</span><h2>Sem hist\u00f3rico ainda</h2><p>Reproduza um filme ou s\u00e9rie para ele aparecer aqui.</p><button class="button button-red" type="button" data-view-link="home">Descobrir t\u00edtulos</button></div></div>';
+    }
+    setMainContent('\n    <section class="section-view history-view">\n      <header class="section-header"><div><p class="eyebrow">Seu perfil</p><h1>Assistir novamente</h1><p>Seus t\u00edtulos mais recentes. Toque para retomar ou assistir de novo.</p></div></header>\n      ' + historyHtml + '\n    </section>');
     window.scrollTo({ top: 0, behavior: 'instant' });
 }
+
+
 function renderView(view) {
     state.view = view;
     state.genre = 'Todos';
