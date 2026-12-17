@@ -50,6 +50,7 @@
     <symbol id="icon-sun" viewBox="0 0 24 24"><circle cx="12" cy="12" r="4"/><path d="M12 2v2m0 16v2M4.9 4.9l1.4 1.4m11.4 11.4 1.4 1.4M2 12h2m16 0h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/></symbol>
     <symbol id="icon-moon" viewBox="0 0 24 24"><path d="M20.5 15.5A9 9 0 0 1 8.5 3.5a9 9 0 1 0 12 12Z"/></symbol>
     <symbol id="icon-grid" viewBox="0 0 24 24"><rect x="3" y="3" width="7" height="7"/><rect x="14" y="3" width="7" height="7"/><rect x="3" y="14" width="7" height="7"/><rect x="14" y="14" width="7" height="7"/></symbol>
+    <symbol id="icon-history" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><polyline points="12 6 12 12 16 14"/></symbol>
     <symbol id="icon-download" viewBox="0 0 24 24"><path d="M12 3v12m0 0 4.5-4.5M12 15l-4.5-4.5M4 20h16"/></symbol>
     <symbol id="icon-pip" viewBox="0 0 24 24"><rect x="2" y="4" width="20" height="14" rx="2"/><rect x="12" y="11" width="7" height="5" rx="1"/></symbol>
     <symbol id="icon-speed" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></symbol>
@@ -112,6 +113,9 @@
           <svg><use href="#icon-download"></use></svg><span>HD local</span>
           <span class="nav-count" id="local-count" hidden>0</span>
         </button>
+        <button class="nav-item" data-view="historico">
+          <svg><use href="#icon-history"></use></svg><span>Assistir novamente</span>
+        </button>
 
         <p class="nav-label nav-label-spaced">Descobrir</p>
         <button class="nav-item" data-view="originais">
@@ -159,6 +163,7 @@
           <button class="search-clear" id="search-clear" type="button" aria-label="Limpar busca">
             <svg><use href="#icon-close"></use></svg>
           </button>
+          <div class="search-history" id="search-history" hidden></div>
         </form>
 
         <div class="top-actions">
@@ -210,6 +215,7 @@
     <button data-view="series"><svg><use href="#icon-tv"></use></svg><span>Séries</span></button>
     <button data-view="musica"><svg><use href="#icon-music"></use></svg><span>Música</span></button>
     <button data-view="lista"><svg><use href="#icon-bookmark"></use></svg><span>Lista</span></button>
+    <button data-view="historico"><svg><use href="#icon-history"></use></svg><span>Histórico</span></button>
   </nav>
 
   <dialog class="details-dialog" id="details-dialog" aria-labelledby="detail-hero-title">
@@ -514,6 +520,7 @@
           <li><kbd>Espaço</kbd> / <kbd>K</kbd><span>Reproduzir ou pausar</span></li>
           <li><kbd>J</kbd> / <kbd>←</kbd><span>Voltar 10 segundos</span></li>
           <li><kbd>L</kbd> / <kbd>→</kbd><span>Avançar 10 segundos</span></li>
+          <li><kbd>↑</kbd> / <kbd>↓</kbd><span>Volume</span></li>
           <li><kbd>M</kbd><span>Silenciar / ativar som</span></li>
           <li><kbd>F</kbd><span>Tela cheia</span></li>
           <li><kbd>C</kbd><span>Legendas</span></li>

@@ -29,6 +29,15 @@ const CACHEABLE_HOSTS = [
   'lh3.googleusercontent.com'
 ];
 
+const FALLBACK_IMAGE = 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(
+  '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 400 600">' +
+  '<defs><linearGradient id="g" x1="0" y1="0" x2="1" y2="1">' +
+  '<stop offset="0" stop-color="#2b2b2b"/><stop offset="1" stop-color="#0d0d0d"/></linearGradient></defs>' +
+  '<rect width="400" height="600" fill="url(#g)"/>' +
+  '<text x="200" y="320" fill="#e50914" font-family="Inter,Arial,sans-serif" font-size="76" font-weight="900" text-anchor="middle">N</text>' +
+  '</svg>'
+);
+
 function cacheAsset(cacheName, request, response) {
   if (response.status !== 200 && response.type !== 'opaque') return Promise.resolve();
   return caches.open(cacheName)
@@ -88,7 +97,9 @@ self.addEventListener('fetch', (event) => {
             return response;
           }).catch(() => cached);
           return cached || fresh;
-        })
+        }).catch(() => new Response(FALLBACK_IMAGE, {
+          headers: { 'Content-Type': 'image/svg+xml', 'Cache-Control': 'public, max-age=86400' }
+        }))
       );
     }
     return;

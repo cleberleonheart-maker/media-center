@@ -963,7 +963,8 @@ var icons = {
     filter: 'icon-filter',
     chart: 'icon-chart',
     prev: 'icon-prev',
-    trash: 'icon-trash'
+    trash: 'icon-trash',
+    history: 'icon-history'
 };
 var mainContent = document.getElementById('main-content');
 function setMainContent(html) {
@@ -1002,6 +1003,51 @@ var playerPipButton = document.getElementById('player-pip');
 var shortcutsDialog = document.getElementById('shortcuts-dialog');
 var searchInput = document.getElementById('search-input');
 var searchBox = document.querySelector('.search-box');
+var searchHistoryEl = document.getElementById('search-history');
+var SEARCH_HISTORY_KEY = 'nexa-search-history';
+function getSearchHistory() {
+    var raw = storage.get(SEARCH_HISTORY_KEY, []);
+    if (!Array.isArray(raw))
+        return [];
+    return raw.filter(function (entry) { return typeof entry === 'string' && entry.trim(); }).slice(0, 8);
+}
+function saveSearchHistory(query) {
+    var value = String(query || '').trim();
+    if (value.length < 2)
+        return;
+    var items = getSearchHistory().filter(function (entry) { return entry.toLocaleLowerCase('pt-BR') !== value.toLocaleLowerCase('pt-BR'); });
+    items.unshift(value);
+    storage.set(SEARCH_HISTORY_KEY, items.slice(0, 8));
+}
+function clearSearchHistory() {
+    storage.set(SEARCH_HISTORY_KEY, []);
+    renderSearchHistory();
+}
+function renderSearchHistory() {
+    if (!searchHistoryEl)
+        return;
+    var items = getSearchHistory();
+    if (!items.length) {
+        searchHistoryEl.hidden = true;
+        searchHistoryEl.innerHTML = '';
+        return;
+    }
+    searchHistoryEl.innerHTML = '<div class="search-history-head"><span>Buscas recentes</span><button type="button" class="search-history-clear" id="search-history-clear">Limpar</button></div>' +
+        items.map(function (item) {
+            return '<button type="button" class="search-history-item" data-search-history="' + escapeHtml(item) + '">' + icon('search') + '<span>' + escapeHtml(item) + '</span></button>';
+        }).join('');
+}
+function showSearchHistory() {
+    if (!searchHistoryEl)
+        return;
+    renderSearchHistory();
+    if (getSearchHistory().length)
+        searchHistoryEl.hidden = false;
+}
+function hideSearchHistory() {
+    if (searchHistoryEl)
+        searchHistoryEl.hidden = true;
+}
 var toastRegion = document.getElementById('toast-region');
 var musicPlayerBar = document.getElementById('music-player-bar');
 var musicAudio = document.getElementById('music-audio');
@@ -2401,6 +2447,33 @@ function browseView() {
     var toggle = "<button class=\"filter-chip advanced-toggle ".concat(state.advancedOpen ? 'active' : '', "\" id=\"advanced-toggle\" type=\"button\" aria-expanded=\"").concat(state.advancedOpen, "\">Filtros avançados").concat(filterCount ? " (".concat(filterCount, ")") : '', "</button>");
     setMainContent("\n    <section class=\"section-view\">\n      <header class=\"section-header\"><div><p class=\"eyebrow\">NEXA catálogo</p><h1>".concat(title, "</h1><p>").concat(subtitle, "</p></div></header>\n      <div class=\"filter-bar\">\n        ").concat(chips, "\n        ").concat(toggle, "\n        ").concat(sortSelect, "\n      </div>\n      ").concat(advancedPanel, "\n      ").concat(content, "\n    </section>"));
 }
+function renderHistoryView() {
+    state.view = 'historico';
+    state.genre = 'Todos';
+    updateActiveNavigation();
+    var announcer = document.getElementById('view-announcer');
+    if (announcer)
+        announcer.textContent = 'Seção: Assistir novamente';
+    var stats = state.stats || normalizeStats(null);
+    var history = stats.history || [];
+    var historyHtml = history.length
+        ? "<ul class=\"history-list\">".concat(history.map(function (entry) {
+            var item = getItem(entry.id);
+            var snapshot = state.stats.titles[entry.id];
+            var title = item ? item.title : entry.title || (snapshot && snapshot.title) || entry.id;
+            var type = item ? typeLabel[item.type] : (snapshot && snapshot.type) || 'Título';
+            var year = item ? item.year : (snapshot && snapshot.year) || '';
+            var episode = entry.episode !== null && item && item.seasons ? " \u00B7 Epis\u00F3dio ".concat(entry.episode + 1) : '';
+            var secs = formatWatchTime(entry.seconds || 0);
+            var date = formatStatDate(entry.at);
+            var poster = (item && item.poster) || (snapshot && snapshot.poster) || fallbackArtwork;
+            var seen = isItemSeen(item || { id: entry.id });
+            var progress = state.progress[entry.id];
+            var inProgress = progress && progress.percent > 0 && progress.percent < 100;
+            return "\n        <li class=\"history-item ".concat((inProgress ? 'in-progress' : '')).concat(seen ? ' seen' : '', "\">\n          <img src=\"").concat(escapeHtml(poster), "\" alt=\"\" loading=\"lazy\">\n          <div class=\"history-copy\">\n            <div class=\"history-top\"><strong>").concat(escapeHtml(title), "</strong><small>").concat(type).concat(year ? " \u00B7 ".concat(escapeHtml(year)) : '').concat(episode, "</small></div>\n            <p>").concat(escapeHtml(date), " \u00B7 ").concat(secs, "</p>\n          </div>\n          <div class=\"history-actions\">\n            <button type=\"button\" class=\"history-play\" data-action=\"play\" data-id=\"").concat(escapeHtml(entry.id), "\">").concat(inProgress ? 'Continuar' : seen ? 'Assistir novamente' : 'Assistir', "</button>\n          </div>\n        </li>").join(''), "</ul>");
+    setMainContent("\n    <section class=\"section-view history-view\">\n      <header class=\"section-header\"><div><p class=\"eyebrow\">Seu perfil</p><h1>Assistir novamente</h1><p>Seus t\u00EDtulos mais recentes. Toque para retomar ou assistir de novo.</p></div></header>\n      ").concat(history.length ? historyHtml : "<div class=\"empty-state\"><div class=\"empty-state-inner\"><span class=\"empty-icon\">".concat(icon('history'), "</span><h2>Sem histórico ainda</h2><p>Reproduza um filme ou s\u00E9rie para ele aparecer aqui.</p><button class=\"button button-red\" type=\"button\" data-view-link=\"home\">Descobrir t\u00EDtulos</button></div></div>"), "\n    </section>");
+    window.scrollTo({ top: 0, behavior: 'instant' });
+}
 function renderView(view) {
     state.view = view;
     state.genre = 'Todos';
@@ -2411,7 +2484,7 @@ function renderView(view) {
     if (announcer) {
         var viewNames = {
             home: 'Início', filmes: 'Filmes', series: 'Séries', originais: 'Originais NEXA',
-            novidades: 'Novidades', lista: 'Minha lista', musica: 'Música', estatisticas: 'Estatísticas'
+            novidades: 'Novidades', lista: 'Minha lista', musica: 'Música', estatisticas: 'Estatísticas', historico: 'Assistir novamente'
         };
         announcer.textContent = 'Seção: ' + (viewNames[view] || 'Catálogo');
     }
@@ -2421,6 +2494,8 @@ function renderView(view) {
         renderMusicView();
     else if (view === 'estatisticas')
         renderStatsView();
+    else if (view === 'historico')
+        renderHistoryView();
     else
         browseView();
     window.scrollTo({ top: 0, behavior: 'instant' });
@@ -3120,8 +3195,10 @@ function searchFiltersView() {
 function openSearch() {
     searchInput.focus();
     searchInput.select();
+    showSearchHistory();
 }
-function handleSearch(query) {
+function handleSearch(query, options) {
+    options = options || {};
     state.query = query.trim();
     searchBox.classList.toggle('has-value', Boolean(state.query));
     if (state.query) {
@@ -3134,11 +3211,20 @@ function handleSearch(query) {
         updateActiveNavigation();
         var items = filteredCatalog('busca');
         setMainContent("\n      <section class=\"section-view\">\n        <header class=\"section-header\"><div><p class=\"eyebrow\">Resultados</p><h1>".concat(state.query ? "Busca por \u201C".concat(escapeHtml(state.query), "\u201D") : 'Busca', "</h1><p>").concat(items.length, " ").concat(items.length === 1 ? 'resultado encontrado' : 'resultados encontrados', ".</p></div></header>\n        ").concat(searchFiltersView(), "\n        ").concat(items.length ? "<div class=\"media-grid\">".concat(items.map(function (item) { return posterCard(item); }).join(''), "</div>") : "<div class=\"empty-state\"><div class=\"empty-state-inner\"><span class=\"empty-icon\">".concat(icon('search'), "</span><h2>Nada encontrado</h2><p>Experimente outro t\u00EDtulo, g\u00EAnero ou pessoa do elenco.</p><button class=\"button button-red\" type=\"button\" data-search-reset>Limpar filtros</button></div></div>"), "\n      </section>"));
+        if (options.saveHistory)
+            saveSearchHistory(state.query);
+        if (!options.keepHistoryOpen)
+            hideSearchHistory();
         window.scrollTo({ top: 0, behavior: 'smooth' });
     }
     else if (state.view === 'busca') {
         resetSearchFilters();
         renderView(state.previousView || 'home');
+        if (!options.keepHistoryOpen)
+            hideSearchHistory();
+    }
+    else if (!options.keepHistoryOpen) {
+        hideSearchHistory();
     }
 }
 function formatTime(seconds) {
@@ -3944,15 +4030,51 @@ musicAudio.addEventListener('error', function () {
         showToast('Não foi possível tocar esta música.', 'error');
 });
 document.getElementById('music-close').addEventListener('click', stopMusic);
-searchInput.addEventListener('input', function (event) { return handleSearch(event.target.value); });
+var searchDebounceTimer = null;
+searchInput.addEventListener('input', function (event) {
+    var value = event.target.value;
+    if (searchDebounceTimer)
+        window.clearTimeout(searchDebounceTimer);
+    searchDebounceTimer = window.setTimeout(function () { return handleSearch(value); }, 250);
+});
+searchInput.addEventListener('focus', function () { return showSearchHistory(); });
+searchInput.addEventListener('keydown', function (event) {
+    if (event.key === 'Escape') {
+        hideSearchHistory();
+        searchInput.blur();
+    }
+});
 document.getElementById('search-form').addEventListener('submit', function (event) {
     event.preventDefault();
-    handleSearch(searchInput.value);
+    handleSearch(searchInput.value, { saveHistory: true });
 });
 document.getElementById('search-clear').addEventListener('click', function () {
     searchInput.value = '';
     handleSearch('');
     searchInput.focus();
+    showSearchHistory();
+});
+if (searchHistoryEl) {
+    searchHistoryEl.addEventListener('mousedown', function (event) {
+        var clear = event.target.closest('#search-history-clear');
+        if (clear) {
+            event.preventDefault();
+            clearSearchHistory();
+            searchInput.focus();
+            return;
+        }
+        var item = event.target.closest('[data-search-history]');
+        if (!item)
+            return;
+        event.preventDefault();
+        var value = item.getAttribute('data-search-history') || '';
+        searchInput.value = value;
+        handleSearch(value, { saveHistory: true });
+    });
+}
+document.addEventListener('click', function (event) {
+    if (searchBox && !searchBox.contains(event.target))
+        hideSearchHistory();
 });
 document.addEventListener('change', function (event) {
     if (event.target.id === 'sort-select') {
@@ -4116,6 +4238,22 @@ document.addEventListener('keydown', function (event) {
         }
         if (keyLower === 'f') {
             toggleFullscreen();
+            return;
+        }
+        if (key === 'ArrowUp') {
+            event.preventDefault();
+            videoPlayer.muted = false;
+            videoPlayer.volume = Math.min(1, Math.round((videoPlayer.volume + 0.05) * 100) / 100);
+            document.getElementById('player-mute').classList.toggle('muted', videoPlayer.muted || videoPlayer.volume === 0);
+            showToast('Volume: ' + Math.round(videoPlayer.volume * 100) + '%', 'success');
+            return;
+        }
+        if (key === 'ArrowDown') {
+            event.preventDefault();
+            videoPlayer.volume = Math.max(0, Math.round((videoPlayer.volume - 0.05) * 100) / 100);
+            videoPlayer.muted = videoPlayer.volume === 0;
+            document.getElementById('player-mute').classList.toggle('muted', videoPlayer.muted);
+            showToast('Volume: ' + Math.round(videoPlayer.volume * 100) + '%', 'success');
             return;
         }
         if (keyLower === 'c') {
