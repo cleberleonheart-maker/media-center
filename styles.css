@@ -520,9 +520,16 @@ body:not(.light-theme) .theme-sun { display: none; }
 
 .menu-button {
   color: var(--text);
-  width: 40px;
-  height: 40px;
+  width: 44px;
+  height: 44px;
   border-radius: var(--radius);
+  display: grid;
+  place-items: center;
+}
+.menu-button svg {
+  width: 26px;
+  height: 26px;
+  fill: var(--text);
 }
 .menu-button:hover {
   background: var(--surface-2);
