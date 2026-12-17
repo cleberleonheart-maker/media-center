@@ -2969,6 +2969,83 @@ body.light-theme .card-play {
   color: var(--red-bright);
 }
 
+/* ---- Chapéu de Papai Noel (até 25/12) ---- */
+.has-santa .santa-hat { display: block; }
+.santa-hat {
+  display: none;
+  position: absolute;
+  pointer-events: none;
+  z-index: 15;
+}
+
+.santa-hat .hat {
+  position: absolute;
+  top: 0;
+  left: 4px;
+  width: 0;
+  height: 0;
+  border-left: 11px solid transparent;
+  border-right: 11px solid transparent;
+  border-bottom: 18px solid var(--red-bright);
+  transform: rotate(-15deg);
+  transform-origin: bottom;
+  filter: drop-shadow(0 2px 4px rgba(0,0,0,0.3));
+}
+
+.santa-hat .brim {
+  position: absolute;
+  bottom: -2px;
+  left: 0;
+  right: 0;
+  height: 4px;
+  background: #fff;
+  border-radius: 2px;
+  box-shadow: 0 0 6px rgba(255,255,255,0.6);
+}
+
+.santa-hat .pompom {
+  position: absolute;
+  top: -4px;
+  right: -2px;
+  width: 7px;
+  height: 7px;
+  background: #fff;
+  border-radius: 50%;
+  box-shadow: 0 0 6px rgba(255,255,255,0.8);
+  z-index: 2;
+}
+
+.santa-hat {
+  animation: santaHatFloat 3s ease-in-out infinite;
+}
+
+@keyframes santaHatFloat {
+  0%, 100% { transform: translateY(0) rotate(-15deg); }
+  50% { transform: translateY(-3px) rotate(-12deg); }
+}
+
+/* Chapéu maior no loading screen */
+.loading-logo .santa-hat {
+  top: -26px;
+  left: 2px;
+}
+.loading-logo .santa-hat .hat {
+  border-left: 16px solid transparent;
+  border-right: 16px solid transparent;
+  border-bottom: 26px solid var(--red-bright);
+  left: 6px;
+}
+.loading-logo .santa-hat .brim {
+  height: 5px;
+  bottom: -3px;
+}
+.loading-logo .santa-hat .pompom {
+  top: -6px;
+  right: -3px;
+  width: 10px;
+  height: 10px;
+}
+
 /* ---- Responsive ---- */
 @media (max-width: 768px) {
   .sidebar {
