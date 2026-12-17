@@ -2544,7 +2544,7 @@ function openDetails(id) {
     document.getElementById('detail-hero').style.backgroundImage = "url('".concat(safeCssUrl(item.backdrop), "')");
     document.getElementById('detail-eyebrow').textContent = item.original ? 'NEXA Original' : typeLabel[item.type];
     var detailHero = document.getElementById('detail-hero');
-    detailHero.innerHTML = "<div class=\"detail-hero-copy\"><span class=\"detail-logo\">".concat(item.original ? 'N<span class="santa-hat"><span class="hat"></span><span class="brim"></span><span class="pompom"></span></span>EXA' : typeLabel[item.type].toUpperCase(), "</span><h1 id=\"detail-hero-title\">").concat(escapeHtml(item.title), "</h1></div>");
+    detailHero.innerHTML = "<div class=\"detail-hero-copy\"><span class=\"detail-logo\">".concat(item.original ? '<span class="brand-letter">N</span><span class="santa-hat"><span class="hat"></span><span class="brim"></span><span class="pompom"></span></span>EXA' : typeLabel[item.type].toUpperCase(), "</span><h1 id=\"detail-hero-title\">").concat(escapeHtml(item.title), "</h1></div>");
     document.getElementById('detail-eyebrow').hidden = true;
     document.getElementById('detail-meta').innerHTML = "<span class=\"match-score\">".concat(escapeHtml(item.match), "% de escolha</span><span class=\"meta-divider\"></span><span>").concat(escapeHtml(item.year), "</span><span class=\"meta-divider\"></span><span>").concat(escapeHtml(item.maturity), "</span><span class=\"meta-divider\"></span><span>").concat(escapeHtml(item.duration), "</span><span class=\"meta-divider\"></span><span>").concat(escapeHtml(item.genres.join(', ')), "</span>");
     document.getElementById('detail-description').textContent = item.description;

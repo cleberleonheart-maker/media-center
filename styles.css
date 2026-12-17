@@ -160,6 +160,12 @@ img {
   filter: drop-shadow(0 0 12px var(--accent-glow));
   animation: pulseLogo 2.5s ease-in-out infinite;
   text-shadow: 0 0 4px rgba(0,0,0,0.4);
+  overflow: visible;
+}
+.loading-logo .brand-letter {
+  position: relative;
+  z-index: 2;
+  line-height: 1;
 }
 
 @keyframes pulseLogo {
@@ -267,6 +273,12 @@ img {
   color: #000;
   box-shadow: var(--shadow-glow);
   text-shadow: 0 0 2px rgba(0,0,0,0.3);
+  overflow: visible;
+}
+.brand-letter {
+  position: relative;
+  z-index: 2;
+  line-height: 1;
 }
 
 .brand-name {
@@ -1380,12 +1392,14 @@ dialog::backdrop {
 }
 
 .detail-logo {
+  position: relative;
   font-family: 'Space Grotesk', sans-serif;
   font-weight: 800;
   font-size: 0.9rem;
   letter-spacing: 0.08em;
   color: var(--accent);
   margin-bottom: 8px;
+  overflow: visible;
 }
 
 .detail-hero-copy h1 {
