@@ -151,6 +151,7 @@ img {
 }
 
 .loading-logo {
+  position: relative;
   font-family: 'Space Grotesk', sans-serif;
   font-weight: 800;
   font-size: 3rem;
@@ -158,6 +159,7 @@ img {
   color: var(--accent);
   filter: drop-shadow(0 0 12px var(--accent-glow));
   animation: pulseLogo 2.5s ease-in-out infinite;
+  text-shadow: 0 0 4px rgba(0,0,0,0.4);
 }
 
 @keyframes pulseLogo {
@@ -253,6 +255,7 @@ img {
 }
 
 .brand-mark {
+  position: relative;
   width: 32px;
   height: 32px;
   border-radius: var(--radius-sm);
@@ -263,6 +266,7 @@ img {
   font-size: 0.9rem;
   color: #000;
   box-shadow: var(--shadow-glow);
+  text-shadow: 0 0 2px rgba(0,0,0,0.3);
 }
 
 .brand-name {
