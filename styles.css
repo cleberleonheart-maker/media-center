@@ -164,8 +164,9 @@ img {
 }
 .loading-logo .brand-letter {
   position: relative;
-  z-index: 2;
+  z-index: 10;
   line-height: 1;
+  display: inline-block;
 }
 
 @keyframes pulseLogo {
@@ -277,8 +278,9 @@ img {
 }
 .brand-letter {
   position: relative;
-  z-index: 2;
+  z-index: 10;
   line-height: 1;
+  display: inline-block;
 }
 
 .brand-name {
