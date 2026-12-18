@@ -674,7 +674,8 @@ var state = {
     playbackRate: Number(storage.get('nexa-playback-rate', 1)) || 1,
     activeAlbum: null,
     activeTrackIndex: -1,
-    hideControlsTimer: null
+    hideControlsTimer: null,
+    themeMode: storage.get('nexa-theme-mode', 'auto')
 };
 state.queue = (activeProfile().queue || []).map(normalizeQueueEntry).filter(Boolean).slice(0, 200);
 state.queueIndex = Number.isInteger(activeProfile().queueIndex) ? Math.min(Math.max(activeProfile().queueIndex, -1), state.queue.length - 1) : -1;
@@ -4309,6 +4310,30 @@ function setTheme(light) {
     themeToggle.querySelector('span').textContent = light ? 'Tema escuro' : 'Tema claro';
     document.getElementById('settings-theme').textContent = light ? 'Tema escuro' : 'Tema claro';
 }
+
+function applyThemeFromHour() {
+    var hour = new Date().getHours();
+    var isNight = hour >= 19 || hour < 7;
+    setTheme(!isNight);
+}
+
+function cycleThemeMode() {
+    var current = state.themeMode || 'auto';
+    var modes = ['auto', 'light', 'dark'];
+    var nextIndex = (modes.indexOf(current) + 1) % modes.length;
+    var next = modes[nextIndex];
+    state.themeMode = next;
+    storage.set('nexa-theme-mode', next);
+    if (next === 'auto') {
+        applyThemeFromHour();
+    } else {
+        setTheme(next === 'light');
+    }
+    var btn = document.getElementById('settings-theme');
+    if (btn) btn.textContent = next === 'auto' ? 'Tema automático' : (next === 'light' ? 'Tema claro' : 'Tema escuro');
+    if (themeToggle) themeToggle.querySelector('span').textContent = next === 'auto' ? 'Tema automático' : (next === 'light' ? 'Tema escuro' : 'Tema claro');
+    showToast('Tema: ' + next, 'success');
+}
 function setAutoplay(value) {
     state.autoplay = value;
     storage.set('nexa-autoplay', value);
@@ -4322,14 +4347,15 @@ function openSettings() {
     document.getElementById('profile-button').setAttribute('aria-expanded', 'false');
     settingsQuality.value = state.quality;
     autoplaySwitch.setAttribute('aria-checked', String(state.autoplay));
-    document.getElementById('settings-theme').textContent = document.body.classList.contains('light-theme') ? 'Tema escuro' : 'Tema claro';
+    document.getElementById('settings-theme').textContent = state.themeMode === 'auto' ? 'Tema automático' : (state.themeMode === 'light' ? 'Tema claro' : 'Tema escuro');
+    themeToggle.querySelector('span').textContent = state.themeMode === 'auto' ? 'Tema automático' : (state.themeMode === 'light' ? 'Tema escuro' : 'Tema claro');
     updateDriveSettingsUI();
     updateLocalSettingsUI();
     settingsDialog.showModal();
     document.body.classList.add('modal-open');
 }
-themeToggle.addEventListener('click', function () { return setTheme(!document.body.classList.contains('light-theme')); });
-document.getElementById('settings-theme').addEventListener('click', function () { return setTheme(!document.body.classList.contains('light-theme')); });
+themeToggle.addEventListener('click', cycleThemeMode);
+document.getElementById('settings-theme').addEventListener('click', cycleThemeMode);
 autoplaySwitch.addEventListener('click', function () { return setAutoplay(!state.autoplay); });
 settingsQuality.addEventListener('change', function () { return setQuality(settingsQuality.value); });
 document.getElementById('drive-nav').addEventListener('click', function () {
@@ -4971,7 +4997,11 @@ document.addEventListener('visibilitychange', function () {
 });
 window.addEventListener('pagehide', flushWatchTime);
 registerServiceWorker();
-setTheme(storage.get('nexa-theme', 'dark') === 'light');
+if (state.themeMode === 'auto') {
+    applyThemeFromHour();
+} else {
+    setTheme(state.themeMode === 'light');
+}
 setAutoplay(state.autoplay);
 applyNotificationsRead(storage.get('nexa-notifications-read', false));
 saveProfiles();
