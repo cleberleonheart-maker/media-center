@@ -135,24 +135,19 @@ function seedBackupFixtures() {
     { id: 'principal', name: 'Cleber', color: '#e50914', list: ['a-cidade-do-eco', 'b'], liked: ['a-cidade-do-eco'], progress: { 'a-cidade-do-eco': { percent: 50, seconds: 100 } }, queue: [], queueIndex: -1 },
     { id: 'kids', name: 'Kids', kids: true, pin: '1234', color: '#39c07c', list: ['c'], liked: [], progress: {}, queue: [], queueIndex: -1 }
   ]));
-  window.localStorage.setItem('nexa-active-profile', 'principal');
+  // O storage do app é JSON (storage.set usa JSON.stringify): fixture crua quebra o
+  // JSON.parse do get e cai no fallback — o quality='4K' sem aspas virou 'HD'.
+  window.localStorage.setItem('nexa-active-profile', JSON.stringify('principal'));
   window.localStorage.setItem('nexa-stats', JSON.stringify({
     principal: { plays: { 'a-cidade-do-eco': 2 }, seconds: { 'a-cidade-do-eco': 100 }, history: [{ id: 'a-cidade-do-eco', title: 'A', at: 1, episode: null, seconds: 10 }], titles: {} },
     kids: { plays: {}, seconds: {}, history: [], titles: {} }
   }));
   window.localStorage.setItem('nexa-search-history', JSON.stringify(['matrix']));
-  window.localStorage.setItem('nexa-quality', '4K');
+  window.localStorage.setItem('nexa-quality', JSON.stringify('4K'));
 }
 
 check('backup: build collects profiles, stats, search and settings', () => {
   seedBackupFixtures();
-  const seedState = {
-    profiles: String(window.localStorage.getItem('nexa-profiles')).slice(0, 40),
-    active: window.localStorage.getItem('nexa-active-profile'),
-    stats: String(window.localStorage.getItem('nexa-stats')).slice(0, 40),
-    search: window.localStorage.getItem('nexa-search-history'),
-    quality: window.localStorage.getItem('nexa-quality')
-  };
   const backup = window.buildNexaBackup();
   const problems = [];
   if (backup.app !== 'nexa') problems.push('app=' + JSON.stringify(backup.app));
@@ -164,7 +159,7 @@ check('backup: build collects profiles, stats, search and settings', () => {
     if (!Array.isArray(backup.data.searchHistory) || backup.data.searchHistory.indexOf('matrix') < 0) problems.push('search=' + JSON.stringify(backup.data.searchHistory));
     if (!backup.data.settings || backup.data.settings.quality !== '4K') problems.push('quality=' + JSON.stringify(backup.data.settings && backup.data.settings.quality));
   }
-  console.log('DIAG build seed=' + JSON.stringify(seedState) + ' problems=' + (problems.join(' | ') || 'nenhum'));
+  if (problems.length) console.log('DIAG build: ' + problems.join(' | '));
   return problems.length === 0;
 });
 
@@ -211,7 +206,10 @@ check('backup: apply restores a total loss (the Chromebook scenario)', () => {
   const storedStats = JSON.parse(window.localStorage.getItem('nexa-stats') || 'null');
   const problems = [];
   if (!stored || stored.length !== 2) problems.push('stored=' + JSON.stringify(stored ? stored.length : null));
-  if (window.localStorage.getItem('nexa-quality') !== '4K') problems.push('quality=' + window.localStorage.getItem('nexa-quality'));
+  // O storage é JSON: depois do apply o valor cru é "\"4K\"" — a comparação olha o
+  // cru como o app escreve (storage.set faz JSON.stringify), não o valor nu.
+  const storedQuality = window.localStorage.getItem('nexa-quality');
+  if (storedQuality !== JSON.stringify('4K')) problems.push('quality=' + storedQuality);
   if (!window.profiles || window.profiles.length !== 2) problems.push('win.profiles=' + (window.profiles ? window.profiles.length : 'ausente'));
   if (!window.state) problems.push('win.state ausente');
   else {
@@ -222,7 +220,7 @@ check('backup: apply restores a total loss (the Chromebook scenario)', () => {
   if (!storedStats || !storedStats.principal || storedStats.principal.plays['a-cidade-do-eco'] !== 2) {
     problems.push('storedStats.plays=' + JSON.stringify(storedStats && storedStats.principal ? storedStats.principal.plays : null));
   }
-  console.log('DIAG apply activeProfileId=' + window.activeProfileId + ' problems=' + (problems.join(' | ') || 'nenhum'));
+  if (problems.length) console.log('DIAG apply activeProfileId=' + window.activeProfileId + ' problems=' + problems.join(' | '));
   return problems.length === 0;
 });
 
