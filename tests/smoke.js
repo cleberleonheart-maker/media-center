@@ -146,12 +146,26 @@ function seedBackupFixtures() {
 
 check('backup: build collects profiles, stats, search and settings', () => {
   seedBackupFixtures();
+  const seedState = {
+    profiles: String(window.localStorage.getItem('nexa-profiles')).slice(0, 40),
+    active: window.localStorage.getItem('nexa-active-profile'),
+    stats: String(window.localStorage.getItem('nexa-stats')).slice(0, 40),
+    search: window.localStorage.getItem('nexa-search-history'),
+    quality: window.localStorage.getItem('nexa-quality')
+  };
   const backup = window.buildNexaBackup();
-  return backup.app === 'nexa' && backup.version === 1 &&
-    backup.data.profiles.length === 2 &&
-    !!backup.data.stats.principal &&
-    backup.data.searchHistory.indexOf('matrix') >= 0 &&
-    backup.data.settings.quality === '4K';
+  const problems = [];
+  if (backup.app !== 'nexa') problems.push('app=' + JSON.stringify(backup.app));
+  if (backup.version !== 1) problems.push('version=' + JSON.stringify(backup.version));
+  if (!backup.data) problems.push('data ausente');
+  else {
+    if (!Array.isArray(backup.data.profiles) || backup.data.profiles.length !== 2) problems.push('profiles=' + JSON.stringify(backup.data.profiles ? backup.data.profiles.length : null));
+    if (!backup.data.stats || !backup.data.stats.principal) problems.push('stats.principal ausente');
+    if (!Array.isArray(backup.data.searchHistory) || backup.data.searchHistory.indexOf('matrix') < 0) problems.push('search=' + JSON.stringify(backup.data.searchHistory));
+    if (!backup.data.settings || backup.data.settings.quality !== '4K') problems.push('quality=' + JSON.stringify(backup.data.settings && backup.data.settings.quality));
+  }
+  console.log('DIAG build seed=' + JSON.stringify(seedState) + ' problems=' + (problems.join(' | ') || 'nenhum'));
+  return problems.length === 0;
 });
 
 check('backup: parse rejects garbage, foreign files and future versions', () => {
@@ -193,14 +207,23 @@ check('backup: apply restores a total loss (the Chromebook scenario)', () => {
   const parsed = window.parseNexaBackup(JSON.stringify(backup));
   const merged = window.mergeNexaBackup(window.collectNexaBackupData(), parsed.backup.data);
   window.applyNexaBackup(merged);
-  const stored = JSON.parse(window.localStorage.getItem('nexa-profiles'));
-  const storedStats = JSON.parse(window.localStorage.getItem('nexa-stats'));
-  return stored.length === 2 &&
-    window.localStorage.getItem('nexa-quality') === '4K' &&
-    window.profiles.length === 2 &&
-    window.state.list.has('a-cidade-do-eco') &&
-    window.state.stats.plays['a-cidade-do-eco'] === 2 &&
-    storedStats.principal.plays['a-cidade-do-eco'] === 2;
+  const stored = JSON.parse(window.localStorage.getItem('nexa-profiles') || 'null');
+  const storedStats = JSON.parse(window.localStorage.getItem('nexa-stats') || 'null');
+  const problems = [];
+  if (!stored || stored.length !== 2) problems.push('stored=' + JSON.stringify(stored ? stored.length : null));
+  if (window.localStorage.getItem('nexa-quality') !== '4K') problems.push('quality=' + window.localStorage.getItem('nexa-quality'));
+  if (!window.profiles || window.profiles.length !== 2) problems.push('win.profiles=' + (window.profiles ? window.profiles.length : 'ausente'));
+  if (!window.state) problems.push('win.state ausente');
+  else {
+    const listHas = window.state.list && typeof window.state.list.has === 'function' && window.state.list.has('a-cidade-do-eco');
+    if (!listHas) problems.push('state.list=' + JSON.stringify(window.state.list ? Array.from(window.state.list) : null));
+    if (!window.state.stats || window.state.stats.plays['a-cidade-do-eco'] !== 2) problems.push('state.plays=' + JSON.stringify(window.state.stats ? window.state.stats.plays : null));
+  }
+  if (!storedStats || !storedStats.principal || storedStats.principal.plays['a-cidade-do-eco'] !== 2) {
+    problems.push('storedStats.plays=' + JSON.stringify(storedStats && storedStats.principal ? storedStats.principal.plays : null));
+  }
+  console.log('DIAG apply activeProfileId=' + window.activeProfileId + ' problems=' + (problems.join(' | ') || 'nenhum'));
+  return problems.length === 0;
 });
 
 check('backup: re-importing the same file does not double-count', () => {
