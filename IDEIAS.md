@@ -38,14 +38,26 @@
   casamento (normalização de título, ano, temporada/episódio) — `smoke.js`/
   `test_server.py`; as consultas (OMDb, biblioteca, Drive) já existem.
 
-- [ ] **2. Backup e restauração** — perfis, listas, fila, estatísticas, histórico de
-  buscas e configurações num JSON só (exportar + importar), com **merge** e relatório do
-  que voltou e do que não voltou. *Por que é urgente:* tudo mora em `localStorage`, que
-  some numa limpeza de dados — e o uso em ChromeOS (o exemplo do próprio servidor:
-  `--root "/mnt/chromeos/..."`) torna isso um risco do dia a dia. *Padrão a seguir:* o
-  `PlaylistBackup` do Pulsa — identidade portátil (caminho/nome normalizado, nunca id
-  interno), `Mode.MERGE` para restaurar duas vezes sem duplicar, e relatório honesto.
-  *Parte pura testável:* parse/merge/regras.
+- [x] **2. Backup e restauração** (implementado em 31/12/2026) — "Preferências" ganhou a
+  seção **"Seus dados"**: **Exportar backup** (baixa `nexa-backup-AAAA-MM-DD.json`) e
+  **Restaurar backup…** (seletor de arquivo). O arquivo leva **só dados de usuário**:
+  perfis (list, liked, progress, queue), estatísticas **por perfil**, histórico de busca
+  e preferências (filtros, qualidade, autoplay, boost, velocidade, tema). Conexões de
+  Drive/Local **ficam fora de propósito** — pasta, cache, sync e endereço do servidor são
+  da máquina, e religar leva meia dúzia de toques. *Núcleo puro coberto no smoke.js*
+  (`buildNexaBackup`/`parseNexaBackup`/`mergeNexaBackup`/`applyNexaBackup` — 7 checks
+  novos, incluindo o cenário Chromebook de perda total → restauração): o parse
+  **normaliza com as mesmas funções do load do app** (`normalizeProfile`/
+  `normalizeStats`/`normalizeAdvancedFilters`), então backup corrompido ou escrito à mão
+  vira dado padrão, nunca crash; a restauração é **união** — list/liked juntam por id,
+  progress mantém o mais avançado, estatísticas usam o máximo por chave (reimportar o
+  mesmo arquivo **não dobra contagem**), histórico/busca deduplicam; **fila e perfil
+  ativo ficam onde estão** — restaurar não troca de perfil nem mexe no que está tocando;
+  merge de perfil existente preserva a identidade local (nome, cor, PIN, kids). O apply
+  re-renderiza tema, painéis de preferências, perfis, fila e a view atual. *Limites
+  honestos:* o arquivo é texto legível e inclui o PIN do infantil (a interface avisa
+  para guardar como sensível); a chave da API do Drive **não** vai no arquivo (é
+  conexão); preferências do arquivo são aplicadas na restauração (o relatório diz isso).
 
 - [ ] **3. Legendas automáticas** — toca um vídeo sem legenda → o servidor busca no
   OpenSubtitles (`/subtitle/search` já existe), escolhe o melhor match (idioma do
@@ -87,9 +99,14 @@
 
 ## Engenharia
 
-- [ ] **9. Fatias no `app.js`** — 222 funções e 255 KB num arquivo só, com duas
-  variantes quase idênticas (`es2015.iife` 165 KB / `esnext` 158 KB — **descobrir como
-  são geradas antes de mexer**: passo de build? manual? os três andam sincronizados?).
-  Plano de fatiamento por domínio (catálogo, fila, estatísticas, Drive, local, player…)
-  sem mudar comportamento, com `npm run check` + `smoke.js` como guardas. Fazer **antes**
-  de uma feature grande (1 ou 2), não depois.
+- [ ] **9. Fatias no `app.js`** — 222 funções e 255 KB num arquivo só.
+  **Mistério das variantes resolvido (31/12/2026):** `app.js` é **a fonte de verdade** —
+  o `index.html` só carrega ele e todo commit de feature o altera. `app.es2015.iife.js`
+  está no `.gitignore` (artefato de build do esbuild de alguma sessão, velho: 5
+  ocorrências das funções-chave contra 11 do `app.js`); `app.esnext.js` é **fóssil da
+  v28** (commitado uma única vez em `c65c58c`, nunca mais tocado, não carregado por
+  ninguém). Não há passo de build no repo — as variantes são ruído, não pipeline. O que
+  sobra: (1) decidir o destino das duas variantes mortas (arquivar ou remover — é
+  limpeza, não risco); (2) fatiar o `app.js` por domínio (catálogo, fila, estatísticas,
+  perfis, Drive, local, player, backup) sem mudar comportamento, com `npm run check` +
+  `smoke.js` como guardas. Fazer **antes** da próxima feature grande (a 1?), não depois.

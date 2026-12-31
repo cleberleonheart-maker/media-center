@@ -347,6 +347,18 @@
             </select>
           </div>
         </div>
+        <section class="drive-settings backup-settings" aria-labelledby="backup-title">
+          <p class="eyebrow">Seus dados</p>
+          <h2 id="backup-title">Backup e restauração</h2>
+          <p class="settings-intro">Exporte perfis, listas, progresso e estatísticas para um arquivo — e restaure quando precisar. O navegador pode limpar os dados do site a qualquer momento (em Chromebook isso é comum). A restauração junta os dados do arquivo ao que já existe neste aparelho, sem apagar nada.</p>
+          <div class="drive-actions">
+            <button class="button button-secondary" id="backup-export" type="button">Exportar backup</button>
+            <button class="button button-secondary" id="backup-import" type="button">Restaurar backup…</button>
+            <input id="backup-file" type="file" accept="application/json,.json" hidden>
+          </div>
+          <p class="settings-note" id="backup-status" role="status">Nenhum backup gerado nesta sessão.</p>
+          <p class="settings-note">O arquivo inclui os perfis (inclusive o PIN do infantil) — guarde como qualquer dado sensível.</p>
+        </section>
         <section class="drive-settings" aria-labelledby="drive-settings-title">
           <p class="eyebrow">Sua biblioteca</p>
           <h2 id="drive-settings-title">Google Drive</h2>

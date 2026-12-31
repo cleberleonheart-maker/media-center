@@ -4339,6 +4339,452 @@ function setAutoplay(value) {
     storage.set('nexa-autoplay', value);
     autoplaySwitch.setAttribute('aria-checked', String(value));
 }
+
+// ---- Backup e restauração (ideia #2 do IDEIAS.md) ------------------------------------
+//
+// O localStorage pode ser limpo pelo navegador a qualquer momento — e em Chromebook
+// isso é rotina. Os perfis guardam o que importa (list, liked, progress, queue), as
+// estatísticas são por perfil e as preferências são chaves soltas. O backup exporta
+// SÓ dados de usuário: conexão de Drive/Local é máquina (pasta, cache, sync, endereço
+// do servidor) e fica fora — religar leva meia dúzia de toques.
+//
+// O núcleo (build/parse/merge) é puro e coberto pelo smoke.js: o parse normaliza com
+// as MESMAS funções que o app usa ao carregar (normalizeProfile/normalizeStats/
+// normalizeAdvancedFilters), então um backup corrompido ou escrito à mão vira dado
+// padrão, nunca crash. A restauração é união: list/liked juntam por id, progress
+// mantém o mais avançado por título, estatísticas usam o máximo por chave (reimportar
+// o mesmo arquivo não dobra contagem) e histórico/busca deduplicam. Fila e perfil
+// ativo ficam onde estão — restaurar não troca de perfil nem mexe no que está tocando.
+//
+// Limite honesto: o arquivo inclui os perfis, inclusive o PIN do infantil — é o dado
+// do próprio usuário, mas viaja em texto legível; a interface avisa para guardar o
+// arquivo como sensível.
+
+var BACKUP_APP = 'nexa';
+var BACKUP_FORMAT_VERSION = 1;
+var BACKUP_SEARCH_HISTORY_CAP = 8;
+var BACKUP_HISTORY_CAP = 80;
+var BACKUP_TITLES_CAP = 500;
+
+function collectNexaBackupData() {
+    var rawProfiles = storage.get(PROFILES_KEY, null);
+    var profileList = Array.isArray(rawProfiles) ? rawProfiles.map(function (p, i) { return normalizeProfile(p, i); }) : [];
+    var statsRaw = storage.get(STATS_KEY, {});
+    var statsMap = (statsRaw && typeof statsRaw === 'object' && !Array.isArray(statsRaw)) ? statsRaw : {};
+    var searchRaw = storage.get(SEARCH_HISTORY_KEY, []);
+    var searchList = Array.isArray(searchRaw)
+        ? searchRaw.filter(function (q) { return typeof q === 'string' && q.trim(); })
+            .map(function (q) { return String(q).trim(); })
+            .slice(0, BACKUP_SEARCH_HISTORY_CAP)
+        : [];
+    return {
+        profiles: profileList,
+        activeProfileId: String(storage.get(ACTIVE_PROFILE_KEY, '') || ''),
+        stats: statsMap,
+        searchHistory: searchList,
+        settings: {
+            advancedFilters: normalizeAdvancedFilters(storage.get('nexa-advanced-filters', null)),
+            quality: storage.get('nexa-quality', 'HD'),
+            autoplay: storage.get('nexa-autoplay', true),
+            audioBoost: Number(storage.get('nexa-audio-boost', 1)) || 1,
+            playbackRate: Number(storage.get('nexa-playback-rate', 1)) || 1,
+            theme: storage.get('nexa-theme', 'dark'),
+            themeMode: storage.get('nexa-theme-mode', 'auto')
+        }
+    };
+}
+
+function buildNexaBackup() {
+    return {
+        app: BACKUP_APP,
+        version: BACKUP_FORMAT_VERSION,
+        nexaVersion: typeof NEXA_VERSION !== 'undefined' ? String(NEXA_VERSION) : '',
+        exportedAt: new Date().toISOString(),
+        data: collectNexaBackupData()
+    };
+}
+
+function parseNexaBackup(text) {
+    if (typeof text !== 'string' || !text.trim())
+        return { ok: false, error: 'Arquivo vazio.' };
+    var parsed;
+    try {
+        parsed = JSON.parse(text);
+    }
+    catch (_a) {
+        return { ok: false, error: 'O arquivo não é um JSON válido.' };
+    }
+    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed))
+        return { ok: false, error: 'Estrutura inesperada.' };
+    if (parsed.app !== BACKUP_APP)
+        return { ok: false, error: 'Este arquivo não é um backup do NEXA.' };
+    var version = Number(parsed.version) || 0;
+    if (version > BACKUP_FORMAT_VERSION)
+        return { ok: false, error: 'Backup de uma versão mais nova do NEXA — atualize o app primeiro.' };
+    var data = parsed.data;
+    if (!data || typeof data !== 'object' || Array.isArray(data))
+        return { ok: false, error: 'O arquivo não tem dados.' };
+    var profileList = Array.isArray(data.profiles) ? data.profiles.map(function (p, i) { return normalizeProfile(p, i); }) : [];
+    var statsRaw = (data.stats && typeof data.stats === 'object' && !Array.isArray(data.stats)) ? data.stats : {};
+    var statsMap = {};
+    Object.keys(statsRaw).forEach(function (key) {
+        var entry = statsRaw[key];
+        if (entry && typeof entry === 'object')
+            statsMap[String(key).slice(0, 64)] = normalizeStats(entry);
+    });
+    var searchList = Array.isArray(data.searchHistory)
+        ? data.searchHistory.filter(function (q) { return typeof q === 'string' && q.trim(); })
+            .map(function (q) { return String(q).trim(); })
+            .slice(0, BACKUP_SEARCH_HISTORY_CAP)
+        : [];
+    var rawSettings = (data.settings && typeof data.settings === 'object' && !Array.isArray(data.settings)) ? data.settings : {};
+    var boost = Number(rawSettings.audioBoost);
+    var rate = Number(rawSettings.playbackRate);
+    var settings = {
+        advancedFilters: normalizeAdvancedFilters(rawSettings.advancedFilters),
+        quality: rawSettings.quality === '4K' ? '4K' : 'HD',
+        autoplay: rawSettings.autoplay === false ? false : true,
+        audioBoost: boost === boost && boost > 0 ? boost : 1,
+        playbackRate: rate === rate && rate > 0 ? rate : 1,
+        theme: rawSettings.theme === 'light' ? 'light' : 'dark',
+        themeMode: ['auto', 'light', 'dark'].indexOf(rawSettings.themeMode) >= 0 ? rawSettings.themeMode : 'auto'
+    };
+    if (!profileList.length && !Object.keys(statsMap).length && !searchList.length)
+        return { ok: false, error: 'O arquivo não tem nada para restaurar.' };
+    return {
+        ok: true,
+        backup: {
+            version: version,
+            nexaVersion: String(parsed.nexaVersion || ''),
+            exportedAt: String(parsed.exportedAt || ''),
+            data: {
+                profiles: profileList,
+                activeProfileId: String(data.activeProfileId || ''),
+                stats: statsMap,
+                searchHistory: searchList,
+                settings: settings
+            }
+        }
+    };
+}
+
+function unionIds(base, extra) {
+    var out = (Array.isArray(base) ? base : []).slice();
+    (Array.isArray(extra) ? extra : []).forEach(function (id) {
+        if (typeof id === 'string' && id && out.indexOf(id) < 0)
+            out.push(id);
+    });
+    return out;
+}
+
+function mergeProgressValues(localProgress, incomingProgress) {
+    var out = {};
+    var loc = (localProgress && typeof localProgress === 'object' && !Array.isArray(localProgress)) ? localProgress : {};
+    var inc = (incomingProgress && typeof incomingProgress === 'object' && !Array.isArray(incomingProgress)) ? incomingProgress : {};
+    Object.keys(loc).forEach(function (key) {
+        var value = loc[key];
+        out[key] = (value && typeof value === 'object')
+            ? { percent: Number(value.percent) || 0, seconds: Number(value.seconds) || 0 }
+            : value;
+    });
+    Object.keys(inc).forEach(function (key) {
+        var incomingValue = inc[key];
+        if (!incomingValue || typeof incomingValue !== 'object')
+            return;
+        var localValue = out[key];
+        if (!localValue || typeof localValue !== 'object') {
+            out[key] = { percent: Number(incomingValue.percent) || 0, seconds: Number(incomingValue.seconds) || 0 };
+            return;
+        }
+        var incomingPercent = Number(incomingValue.percent) || 0;
+        var incomingSeconds = Number(incomingValue.seconds) || 0;
+        var localPercent = Number(localValue.percent) || 0;
+        var localSeconds = Number(localValue.seconds) || 0;
+        if (incomingPercent > localPercent || (incomingPercent === localPercent && incomingSeconds > localSeconds))
+            out[key] = { percent: incomingPercent, seconds: incomingSeconds };
+    });
+    return out;
+}
+
+function mergeCountMaps(localMap, incomingMap) {
+    var out = __assign({}, (localMap && typeof localMap === 'object' && !Array.isArray(localMap)) ? localMap : {});
+    var inc = (incomingMap && typeof incomingMap === 'object' && !Array.isArray(incomingMap)) ? incomingMap : {};
+    Object.keys(inc).forEach(function (key) {
+        var incomingValue = Number(inc[key]) || 0;
+        var localValue = Number(out[key]) || 0;
+        if (incomingValue > localValue)
+            out[key] = incomingValue;
+    });
+    return out;
+}
+
+function nexaHistoryKey(entry) {
+    return [String((entry && entry.id) || ''), Number((entry && entry.at) || 0), (entry && entry.episode)].join('|');
+}
+
+function mergeStatsPair(local, incoming, report) {
+    var plays = mergeCountMaps(local.plays, incoming.plays);
+    var seconds = mergeCountMaps(local.seconds, incoming.seconds);
+    var history = (local.history || []).slice(0, BACKUP_HISTORY_CAP);
+    var seen = {};
+    history.forEach(function (entry) { seen[nexaHistoryKey(entry)] = true; });
+    (incoming.history || []).forEach(function (entry) {
+        var key = nexaHistoryKey(entry);
+        if (seen[key] || history.length >= BACKUP_HISTORY_CAP)
+            return;
+        history.push(entry);
+        seen[key] = true;
+        report.historyAdded++;
+    });
+    var titles = __assign({}, (local.titles && typeof local.titles === 'object') ? local.titles : {});
+    Object.keys((incoming.titles && typeof incoming.titles === 'object') ? incoming.titles : {}).forEach(function (key) {
+        if (!titles[key] && Object.keys(titles).length < BACKUP_TITLES_CAP)
+            titles[key] = incoming.titles[key];
+    });
+    return { plays: plays, seconds: seconds, history: history, titles: titles, current: null };
+}
+
+function mergeNexaBackup(localData, incoming) {
+    var source = (incoming && typeof incoming === 'object') ? incoming : {};
+    var report = {
+        profilesAdded: 0, profilesMerged: 0, listItemsAdded: 0, likedItemsAdded: 0,
+        progressUpdated: 0, statsProfilesMerged: 0, historyAdded: 0, searchAdded: 0,
+        settingsApplied: false
+    };
+    var localProfiles = Array.isArray(localData.profiles) ? localData.profiles : [];
+    var mergedProfiles = localProfiles.slice();
+    var indexOfId = {};
+    mergedProfiles.forEach(function (profile, index) { indexOfId[profile.id] = index; });
+    (Array.isArray(source.profiles) ? source.profiles : []).forEach(function (rawIncoming) {
+        var incomingProfile = normalizeProfile(rawIncoming, mergedProfiles.length);
+        var index = indexOfId[incomingProfile.id];
+        if (index === undefined) {
+            mergedProfiles.push(incomingProfile);
+            indexOfId[incomingProfile.id] = mergedProfiles.length - 1;
+            report.profilesAdded++;
+            return;
+        }
+        var existing = mergedProfiles[index];
+        report.profilesMerged++;
+        var listBefore = existing.list.length;
+        var likedBefore = existing.liked.length;
+        var progressBefore = existing.progress || {};
+        existing.list = unionIds(existing.list, incomingProfile.list);
+        existing.liked = unionIds(existing.liked, incomingProfile.liked);
+        var progressAfter = mergeProgressValues(progressBefore, incomingProfile.progress);
+        Object.keys(progressAfter).forEach(function (key) {
+            if (JSON.stringify(progressAfter[key]) !== JSON.stringify(progressBefore[key] || null))
+                report.progressUpdated++;
+        });
+        existing.progress = progressAfter;
+        report.listItemsAdded += Math.max(0, existing.list.length - listBefore);
+        report.likedItemsAdded += Math.max(0, existing.liked.length - likedBefore);
+        // Fila, índice da fila e identidade (nome, cor, PIN, kids) ficam locais:
+        // a fila é o que está tocando AGORA, e juntar perfis não renomeia ninguém.
+    });
+    var localStats = (localData.stats && typeof localData.stats === 'object' && !Array.isArray(localData.stats)) ? localData.stats : {};
+    var incomingStats = (source.stats && typeof source.stats === 'object' && !Array.isArray(source.stats)) ? source.stats : {};
+    var mergedStats = {};
+    var statKeys = {};
+    Object.keys(localStats).forEach(function (key) { statKeys[key] = true; });
+    Object.keys(incomingStats).forEach(function (key) { statKeys[key] = true; });
+    Object.keys(statKeys).forEach(function (key) {
+        var localEntry = localStats[key];
+        var incomingEntry = incomingStats[key];
+        var localNorm = (localEntry && typeof localEntry === 'object') ? normalizeStats(localEntry) : null;
+        var incomingNorm = (incomingEntry && typeof incomingEntry === 'object') ? normalizeStats(incomingEntry) : null;
+        if (localNorm && incomingNorm) {
+            mergedStats[key] = mergeStatsPair(localNorm, incomingNorm, report);
+            report.statsProfilesMerged++;
+        }
+        else if (incomingNorm) {
+            mergedStats[key] = incomingNorm;
+            report.statsProfilesMerged++;
+        }
+        else if (localNorm) {
+            mergedStats[key] = localNorm;
+        }
+    });
+    var mergedSearch = (Array.isArray(localData.searchHistory) ? localData.searchHistory : []).slice(0, BACKUP_SEARCH_HISTORY_CAP);
+    (Array.isArray(source.searchHistory) ? source.searchHistory : []).forEach(function (query) {
+        if (mergedSearch.indexOf(query) < 0 && mergedSearch.length < BACKUP_SEARCH_HISTORY_CAP) {
+            mergedSearch.push(query);
+            report.searchAdded++;
+        }
+    });
+    var mergedSettings = source.settings || localData.settings || {};
+    report.settingsApplied = !!source.settings;
+    return {
+        profiles: mergedProfiles,
+        activeProfileId: localData.activeProfileId || '',
+        stats: mergedStats,
+        searchHistory: mergedSearch,
+        settings: mergedSettings,
+        report: report
+    };
+}
+
+function applyNexaBackup(merged) {
+    var profileList = Array.isArray(merged && merged.profiles) ? merged.profiles : [];
+    if (!profileList.length)
+        return; // nunca deixa o app sem perfil
+    storage.set(PROFILES_KEY, profileList);
+    storage.set(STATS_KEY, (merged.stats && typeof merged.stats === 'object') ? merged.stats : {});
+    storage.set(SEARCH_HISTORY_KEY, Array.isArray(merged.searchHistory) ? merged.searchHistory : []);
+    var settings = (merged.settings && typeof merged.settings === 'object') ? merged.settings : {};
+    storage.set('nexa-advanced-filters', normalizeAdvancedFilters(settings.advancedFilters));
+    storage.set('nexa-quality', settings.quality === '4K' ? '4K' : 'HD');
+    storage.set('nexa-autoplay', settings.autoplay !== false);
+    storage.set('nexa-audio-boost', Number(settings.audioBoost) || 1);
+    storage.set('nexa-playback-rate', Number(settings.playbackRate) || 1);
+    storage.set('nexa-theme-mode', ['auto', 'light', 'dark'].indexOf(settings.themeMode) >= 0 ? settings.themeMode : 'auto');
+    storage.set('nexa-theme', settings.theme === 'light' ? 'light' : 'dark');
+    // Estado vivo
+    profiles.length = 0;
+    profileList.forEach(function (profile) { profiles.push(normalizeProfile(profile)); });
+    if (!profiles.some(function (profile) { return profile.id === activeProfileId; })) {
+        activeProfileId = profiles[0].id;
+        storage.set(ACTIVE_PROFILE_KEY, activeProfileId);
+    }
+    var active = activeProfile();
+    state.list = new Set(active.list);
+    state.liked = new Set(active.liked);
+    state.progress = __assign({}, active.progress);
+    state.queue = (active.queue || []).map(normalizeQueueEntry).filter(Boolean).slice(0, 200);
+    state.queueIndex = Number.isInteger(active.queueIndex) ? Math.min(Math.max(active.queueIndex, -1), state.queue.length - 1) : -1;
+    state.stats = loadStats();
+    state.advancedFilters = normalizeAdvancedFilters(settings.advancedFilters);
+    state.quality = settings.quality === '4K' ? '4K' : 'HD';
+    state.autoplay = settings.autoplay !== false;
+    state.audioBoost = Number(settings.audioBoost) || 1;
+    state.playbackRate = Number(settings.playbackRate) || 1;
+    state.themeMode = storage.get('nexa-theme-mode', 'auto');
+    // UI: tema, painel de preferências, perfis, fila e a view atual
+    var modeLabel = state.themeMode === 'auto' ? 'Tema automático' : (state.themeMode === 'light' ? 'Tema claro' : 'Tema escuro');
+    var themeBtn = document.getElementById('settings-theme');
+    if (themeBtn)
+        themeBtn.textContent = modeLabel;
+    if (themeToggle)
+        themeToggle.querySelector('span').textContent = modeLabel;
+    if (state.themeMode === 'auto')
+        applyThemeFromHour();
+    else
+        setTheme(state.themeMode === 'light');
+    if (autoplaySwitch)
+        autoplaySwitch.setAttribute('aria-checked', String(state.autoplay));
+    if (settingsQuality)
+        settingsQuality.value = state.quality;
+    updateProfileUI();
+    renderProfilesManager();
+    renderQueueUI();
+    var listCount = document.getElementById('list-count');
+    if (listCount)
+        listCount.textContent = state.list.size;
+    renderView(state.view);
+}
+
+function describeBackupReport(report) {
+    var parts = [];
+    if (report.profilesAdded)
+        parts.push(report.profilesAdded === 1 ? '1 perfil novo' : report.profilesAdded + ' perfis novos');
+    if (report.profilesMerged)
+        parts.push(report.profilesMerged === 1 ? '1 perfil juntado' : report.profilesMerged + ' perfis juntados');
+    if (report.listItemsAdded)
+        parts.push(report.listItemsAdded + ' itens na lista');
+    if (report.likedItemsAdded)
+        parts.push(report.likedItemsAdded + ' curtidas');
+    if (report.progressUpdated)
+        parts.push(report.progressUpdated + ' progressos');
+    if (report.historyAdded)
+        parts.push(report.historyAdded + ' registros no histórico');
+    if (report.searchAdded)
+        parts.push(report.searchAdded + ' buscas');
+    if (report.settingsApplied)
+        parts.push('preferências aplicadas');
+    return parts.length ? parts.join(', ') : 'nada novo para juntar';
+}
+
+function setBackupStatus(text) {
+    var element = document.getElementById('backup-status');
+    if (element)
+        element.textContent = text;
+}
+
+function downloadBackupFile(json, filename) {
+    var blob = new Blob([json], { type: 'application/json' });
+    var url = URL.createObjectURL(blob);
+    var anchor = document.createElement('a');
+    anchor.href = url;
+    anchor.download = filename;
+    document.body.appendChild(anchor);
+    anchor.click();
+    document.body.removeChild(anchor);
+    window.setTimeout(function () { URL.revokeObjectURL(url); }, 4000);
+}
+
+function exportNexaBackup() {
+    try {
+        var backup = buildNexaBackup();
+        var json = JSON.stringify(backup, null, 2);
+        var stamp = new Date().toISOString().slice(0, 10);
+        var filename = 'nexa-backup-' + stamp + '.json';
+        var listTotal = 0;
+        backup.data.profiles.forEach(function (profile) { listTotal += (profile.list || []).length; });
+        var statsProfiles = Object.keys(backup.data.stats || {}).length;
+        var summary = backup.data.profiles.length + ' perfis, ' + listTotal + ' itens na lista, ' + statsProfiles + ' com estatística';
+        if (typeof URL !== 'undefined' && typeof URL.createObjectURL === 'function' && typeof Blob !== 'undefined') {
+            downloadBackupFile(json, filename);
+            setBackupStatus('Backup exportado (' + filename + '): ' + summary + '.');
+            showToast('Backup exportado.', 'success');
+        }
+        else {
+            setBackupStatus('Este navegador não consegue baixar o arquivo — atualize-o para exportar o backup.');
+        }
+    }
+    catch (e) {
+        setBackupStatus('Falha ao exportar: ' + ((e && e.message) || e));
+        showToast('Falha ao exportar o backup.', 'error');
+    }
+}
+
+function onBackupFileChosen(file) {
+    if (!file)
+        return;
+    setBackupStatus('Lendo o arquivo…');
+    readFileText(file).then(function (text) {
+        var parsed = parseNexaBackup(text);
+        if (!parsed.ok) {
+            setBackupStatus('Não deu para restaurar: ' + parsed.error);
+            showToast(parsed.error, 'error');
+            return;
+        }
+        var merged = mergeNexaBackup(collectNexaBackupData(), parsed.backup.data);
+        applyNexaBackup(merged);
+        var exportedAt = parsed.backup.exportedAt ? String(parsed.backup.exportedAt).slice(0, 10) : '';
+        var message = 'Backup restaurado: ' + describeBackupReport(merged.report) + '.' + (exportedAt ? ' Arquivo de ' + exportedAt + '.' : '');
+        setBackupStatus(message);
+        showToast('Backup restaurado.', 'success');
+    }, function (error) {
+        setBackupStatus('Falha ao ler o arquivo: ' + ((error && error.message) || error));
+        showToast('Falha ao ler o arquivo.', 'error');
+    });
+}
+
+var backupExportBtn = document.getElementById('backup-export');
+var backupImportBtn = document.getElementById('backup-import');
+var backupFileInput = document.getElementById('backup-file');
+if (backupExportBtn) {
+    backupExportBtn.addEventListener('click', function () { exportNexaBackup(); });
+}
+if (backupImportBtn && backupFileInput) {
+    backupImportBtn.addEventListener('click', function () { backupFileInput.click(); });
+    backupFileInput.addEventListener('change', function () {
+        var file = backupFileInput.files && backupFileInput.files[0];
+        backupFileInput.value = ''; // permite escolher o mesmo arquivo duas vezes
+        onBackupFileChosen(file);
+    });
+}
+
 function openSettings() {
     notificationsPopover.hidden = true;
     profilePopover.hidden = true;

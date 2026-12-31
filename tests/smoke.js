@@ -125,6 +125,126 @@ check('stats clear asks confirmation', () => clear.textContent.includes('Confirm
 click(clear);
 check('stats clear works', () => window.document.querySelectorAll('.history-list').length === 0);
 
+// ---- Backup e restauração (ideia #2) ----
+// O download em si é API de navegador (URL.createObjectURL + clique no <a download>),
+// que o jsdom não tem — aqui testam-se o núcleo puro (build/parse/merge) e o apply,
+// que é o que de fato grava o storage e o estado vivo.
+
+function seedBackupFixtures() {
+  window.localStorage.setItem('nexa-profiles', JSON.stringify([
+    { id: 'principal', name: 'Cleber', color: '#e50914', list: ['a-cidade-do-eco', 'b'], liked: ['a-cidade-do-eco'], progress: { 'a-cidade-do-eco': { percent: 50, seconds: 100 } }, queue: [], queueIndex: -1 },
+    { id: 'kids', name: 'Kids', kids: true, pin: '1234', color: '#39c07c', list: ['c'], liked: [], progress: {}, queue: [], queueIndex: -1 }
+  ]));
+  window.localStorage.setItem('nexa-active-profile', 'principal');
+  window.localStorage.setItem('nexa-stats', JSON.stringify({
+    principal: { plays: { 'a-cidade-do-eco': 2 }, seconds: { 'a-cidade-do-eco': 100 }, history: [{ id: 'a-cidade-do-eco', title: 'A', at: 1, episode: null, seconds: 10 }], titles: {} },
+    kids: { plays: {}, seconds: {}, history: [], titles: {} }
+  }));
+  window.localStorage.setItem('nexa-search-history', JSON.stringify(['matrix']));
+  window.localStorage.setItem('nexa-quality', '4K');
+}
+
+check('backup: build collects profiles, stats, search and settings', () => {
+  seedBackupFixtures();
+  const backup = window.buildNexaBackup();
+  return backup.app === 'nexa' && backup.version === 1 &&
+    backup.data.profiles.length === 2 &&
+    !!backup.data.stats.principal &&
+    backup.data.searchHistory.indexOf('matrix') >= 0 &&
+    backup.data.settings.quality === '4K';
+});
+
+check('backup: parse rejects garbage, foreign files and future versions', () => {
+  return window.parseNexaBackup('not json').ok === false &&
+    window.parseNexaBackup('').ok === false &&
+    window.parseNexaBackup(JSON.stringify({ app: 'outro', version: 1, data: { profiles: [] } })).ok === false &&
+    window.parseNexaBackup(JSON.stringify({ app: 'nexa', version: 99, data: { profiles: [] } })).ok === false &&
+    window.parseNexaBackup(JSON.stringify({ app: 'nexa', version: 1, data: { profiles: [] } })).ok === false;
+});
+
+check('backup: merge unions lists, keeps local queue and identity', () => {
+  seedBackupFixtures();
+  const backup = window.buildNexaBackup();
+  // Local "empobrecido": o perfil principal perdeu a lista, a liked e o progresso,
+  // mas tem uma fila que o merge NÃO pode tocar.
+  window.localStorage.setItem('nexa-profiles', JSON.stringify([
+    { id: 'principal', name: 'Cleber', list: ['a-cidade-do-eco'], liked: [], progress: {}, queue: [{ id: 'x', season: 0, episode: null }], queueIndex: 0 },
+    { id: 'kids', name: 'Kids', list: ['c'], liked: [], progress: {}, queue: [], queueIndex: -1 }
+  ]));
+  window.localStorage.removeItem('nexa-stats');
+  const parsed = window.parseNexaBackup(JSON.stringify(backup));
+  const merged = window.mergeNexaBackup(window.collectNexaBackupData(), parsed.backup.data);
+  const principal = merged.profiles.find((p) => p.id === 'principal');
+  return merged.report.profilesMerged === 2 &&
+    merged.report.listItemsAdded === 1 &&
+    principal.list.indexOf('b') >= 0 &&
+    principal.queue.length === 1 &&
+    principal.queueIndex === 0 &&
+    !!merged.stats.principal &&
+    merged.searchHistory.indexOf('matrix') >= 0 &&
+    merged.report.settingsApplied === true;
+});
+
+check('backup: apply restores a total loss (the Chromebook scenario)', () => {
+  seedBackupFixtures();
+  const backup = window.buildNexaBackup();
+  ['nexa-profiles', 'nexa-active-profile', 'nexa-stats', 'nexa-search-history', 'nexa-quality', 'nexa-theme-mode']
+    .forEach((k) => window.localStorage.removeItem(k));
+  const parsed = window.parseNexaBackup(JSON.stringify(backup));
+  const merged = window.mergeNexaBackup(window.collectNexaBackupData(), parsed.backup.data);
+  window.applyNexaBackup(merged);
+  const stored = JSON.parse(window.localStorage.getItem('nexa-profiles'));
+  const storedStats = JSON.parse(window.localStorage.getItem('nexa-stats'));
+  return stored.length === 2 &&
+    window.localStorage.getItem('nexa-quality') === '4K' &&
+    window.profiles.length === 2 &&
+    window.state.list.has('a-cidade-do-eco') &&
+    window.state.stats.plays['a-cidade-do-eco'] === 2 &&
+    storedStats.principal.plays['a-cidade-do-eco'] === 2;
+});
+
+check('backup: re-importing the same file does not double-count', () => {
+  seedBackupFixtures();
+  const backup = window.buildNexaBackup();
+  const parsed = window.parseNexaBackup(JSON.stringify(backup));
+  window.applyNexaBackup(window.mergeNexaBackup(window.collectNexaBackupData(), parsed.backup.data));
+  const again = window.mergeNexaBackup(window.collectNexaBackupData(), parsed.backup.data);
+  return again.report.profilesAdded === 0 &&
+    again.report.profilesMerged === 2 &&
+    again.report.listItemsAdded === 0 &&
+    again.report.historyAdded === 0 &&
+    again.stats.principal.plays['a-cidade-do-eco'] === 2;
+});
+
+check('backup: export sets a status without breaking (download is browser-only)', () => {
+  seedBackupFixtures();
+  const anchorClick = window.HTMLAnchorElement.prototype.click;
+  const hadCreate = typeof window.URL.createObjectURL === 'function';
+  const hadRevoke = typeof window.URL.revokeObjectURL === 'function';
+  // jsdom não implementa createObjectURL: o stub coloca o caminho de download real
+  // pra rodar (com o clique do <a> neutralizado) e o teste é determinístico nos dois
+  // mundos. O download em si é API de navegador — fora do alcance do jsdom.
+  if (!hadCreate) window.URL.createObjectURL = () => 'blob:stub';
+  if (!hadRevoke) window.URL.revokeObjectURL = () => {};
+  window.HTMLAnchorElement.prototype.click = function () {};
+  let threw = null;
+  try { window.exportNexaBackup(); } catch (e) { threw = e; }
+  finally {
+    window.HTMLAnchorElement.prototype.click = anchorClick;
+    if (!hadCreate) delete window.URL.createObjectURL;
+    if (!hadRevoke) delete window.URL.revokeObjectURL;
+  }
+  const status = window.document.getElementById('backup-status');
+  return !threw && !!status && /Backup exportado/.test(status.textContent);
+});
+
+check('backup: settings dialog has the section wired', () => {
+  return !!window.document.getElementById('backup-export') &&
+    !!window.document.getElementById('backup-import') &&
+    !!window.document.getElementById('backup-file') &&
+    !!window.document.getElementById('backup-status');
+});
+
 console.log('\nErrors: ' + errors.length);
 errors.forEach((e) => console.log(e));
 process.exit(errors.length ? 1 : 0);
